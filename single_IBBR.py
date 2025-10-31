@@ -788,7 +788,6 @@ def compute_L(i:int,
         alpha: 混合参数α
         rate: 传输速率常数 (bits/s)
         edt_max: 已计算的EDT_max值
-        lambda_param: 常数λ
         W: 矩阵W (numpy二维数组)
         p: p向量 (numpy数组)
         y: y向量 (numpy数组)
@@ -832,19 +831,14 @@ def SFS_algorithm_maximize_L(i: int,
                             max_iterations: int = 100,
                             context: Optional[CoreContext] = None) -> Tuple[List[int], float]:
     """
-    SFS算法：最小化目标函数L的Sequential Forward Selection算法
     
-    根据论文Algorithm 2，针对最小化目标函数L进行调整：
-    - G(s) = L(I\{s}) - L(I)：移除节点s后的增益（值越小越好）
-    - R(s) = L(I_hat) - L(I_hat ∪ {s})：添加节点s后的减少量（值越大越好）
     
     参数:
         i: 车辆i的索引
         vehicles: 所有车辆的列表
         k: 需要选择的邻居数量
-        alpha: 混合参数α
-        rate: 传输速率常数 (bits/s)
-        lambda_param: 常数λ
+        alpha: 平衡因子
+        rate: 传输速率（bits/s）
         R_same: 同层通信范围阈值
         R_cross: 跨层通信范围阈值
         z_eps: 判断同层的z坐标容差
@@ -961,9 +955,7 @@ def SFS_algorithm_maximize_L(i: int,
             I = I_new
             L_current = L_new
             improved = True
-            # print(f"✓ 改善目标函数，更新集合")
         else:
-            # print(f"✗ 未改善目标函数，算法终止")
             break
     
     # print(f"\n=== SFS算法完成 ===")
@@ -987,9 +979,8 @@ def compute_L_for_set(i: int,
         i: 车辆i的索引
         neighbor_set: 邻居集合（SFS算法选中的邻居）
         vehicles: 所有车辆的列表
-        alpha: 混合参数α
+        alpha: 平衡因子
         rate: 传输速率常数
-        lambda_param: 常数λ
         k: 选取的前k个概率值数量
         
     返回:
@@ -1070,10 +1061,7 @@ def branch_flag_vector(flag_vector: FlagVector, branch_index: int, branch_value:
     return FlagVector(new_flags, flag_vector.candidate_indices)
 
 def _hat_Q_y_from_context(alpha: float, ctx: "CoreContext"):
-    """
-    由 III-B 等价式构造 L(β)=1/2 β^T (C1 W) β + β^T[ -(C1 a + C2 y) ].
-    这里 edt_max、epa_max 为你 context 里已有的归一化常数。
-    """
+
     edt_max = max(ctx.edt_max, 1e-12)
     epa_max = max(ctx.epa_max, 1e-12)
     C1 = (1.0 - alpha) / edt_max
@@ -1084,16 +1072,12 @@ def _hat_Q_y_from_context(alpha: float, ctx: "CoreContext"):
 
 
 def _build_node_polytope(flag_vec: "FlagVector", all_ids, k: int):
-    """
-    把分枝节点的 flag 向量转成: 必选/必排/未决 掩码 + 剩余配额 k_remain
-    返回 (fix1_mask, fix0_mask, free_mask, k_remain)
-    """
+
     n = len(all_ids)
     # 候选ID -> 位置
     pos_of = {cid: pos for pos, cid in enumerate(all_ids)}
     flags_by_pos = np.zeros(n, dtype=int)  # 默认0: 未决
 
-    # 你的 FlagVector 里应有 candidate_indices 与 flags（-1/0/1/2）
     for p, cid in enumerate(flag_vec.candidate_indices):
         if cid in pos_of:
             flags_by_pos[pos_of[cid]] = flag_vec.flags[p]
@@ -1420,14 +1404,6 @@ if __name__ == "__main__":
     print(f"混合参数α: {alpha}")
     print(f"传输速率: {rate}")
     
-    # # 运行SFS算法
-    # optimal_neighbors, optimal_L = SFS_algorithm_maximize_L(
-    #      i, vehicles, k, alpha, rate, lambda_param
-    # )
-
-    # print(f"\n=== 最终结果 ===")
-    # print(f"最优邻居集合: {optimal_neighbors}")
-    # print(f"最优目标函数值: {optimal_L:.6f}")
 
     print("\n=== 运行IBB-R算法 ===")
     optimal_relays, optimal_value = IBBR_algorithm(
